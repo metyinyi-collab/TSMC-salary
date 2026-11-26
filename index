@@ -1,0 +1,1331 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>台積電實際年薪與稅後現金流評估模型</title>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans TC', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            navy: {
+              800: '#16243d',
+              900: '#0f172a',
+              950: '#080e1a',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* 自訂捲軸與滑桿外觀，提升財務儀表板質感 */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: #e2e8f0;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 18px;
+      width: 18px;
+      border-radius: 9999px;
+      background: #059669;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+      margin-top: -6px;
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+      background: #047857;
+    }
+    input[type="range"]::-moz-range-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: #e2e8f0;
+    }
+    input[type="range"]::-moz-range-thumb {
+      height: 18px;
+      width: 18px;
+      border-radius: 9999px;
+      background: #059669;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased selection:bg-emerald-100 selection:text-emerald-900">
+
+  <!-- 頂部深藍導覽列 -->
+  <header class="bg-gradient-to-r from-navy-950 via-navy-900 to-navy-800 text-white shadow-lg border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2.5 mb-1">
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+              2026 實務校準版
+            </span>
+            <span class="text-xs text-slate-400 font-medium">零複利膨脹基準・含稅後折減與遞延爬坡</span>
+          </div>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white">
+            台積電實際年薪與稅後現金流評估模型
+          </h1>
+          <p class="text-xs sm:text-sm text-slate-300 mt-1">
+            精算入職前 3 年遞延分紅爬坡（K=2 → 7 → 8）、綜合有效稅負、5 月報稅現金預留與 7 月前金手銬沉沒成本
+          </p>
+        </div>
+        <div class="flex items-center gap-2 self-start md:self-center">
+          <button id="btnReset" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            重設為務實預設值
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主要內容容器 -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- 快速預設按鈕列 (職等 & 景氣情境) -->
+    <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- 職等預設 -->
+        <div>
+          <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-slate-700"></span>
+            職等起薪快速套用
+          </div>
+          <div class="flex flex-wrap gap-2" id="gradePresets">
+            <button type="button" data-grade="31" data-salary="65000" data-tax="20" class="preset-grade-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-slate-900 text-white border-slate-900 shadow-sm">
+              31 職等 (起薪 65,000)
+            </button>
+            <button type="button" data-grade="32" data-salary="82000" data-tax="22" class="preset-grade-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-white text-slate-700 border-slate-200 hover:border-slate-400 hover:bg-slate-50">
+              32 職等 (起薪 82,000)
+            </button>
+            <button type="button" data-grade="33" data-salary="100000" data-tax="25" class="preset-grade-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-white text-slate-700 border-slate-200 hover:border-slate-400 hover:bg-slate-50">
+              33 職等 (起薪 100,000)
+            </button>
+          </div>
+        </div>
+        <!-- 景氣預設 -->
+        <div>
+          <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+            半導體景氣／考績情境
+          </div>
+          <div class="flex flex-wrap gap-2" id="scenarioPresets">
+            <button type="button" data-qbonus="3.5" class="preset-scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/50">
+              保守景氣 (單季 3.5 個月)
+            </button>
+            <button type="button" data-qbonus="4.5" class="preset-scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-emerald-600 text-white border-emerald-600 shadow-sm">
+              中性常態 (單季 4.5 個月)
+            </button>
+            <button type="button" data-qbonus="5.5" class="preset-scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/50">
+              AI 旺季/頂尖 (單季 5.5 個月)
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 儀表板主網格：左側參數面板 + 右側 KPI 與雙圖表 -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+
+      <!-- 左側：互動參數控制面板 (4 cols) -->
+      <aside class="xl:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-5">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <svg class="w-5 h-5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+            </svg>
+            評估模型參數設定
+          </h2>
+          <span class="text-xs text-slate-400">即時重算</span>
+        </div>
+
+        <!-- 入職月份 & 評估年資 -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="inputStartMonth" class="block text-xs font-semibold text-slate-600 mb-1.5">入職月份</label>
+            <select id="inputStartMonth" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20">
+              <option value="1" selected>1 月入職</option>
+              <option value="2">2 月入職</option>
+              <option value="3">3 月入職</option>
+              <option value="4">4 月入職</option>
+              <option value="5">5 月入職</option>
+              <option value="6">6 月入職</option>
+              <option value="7">7 月入職</option>
+              <option value="8">8 月入職</option>
+              <option value="9">9 月入職</option>
+              <option value="10">10 月入職</option>
+              <option value="11">11 月入職</option>
+              <option value="12">12 月入職</option>
+            </select>
+          </div>
+          <div>
+            <div class="flex justify-between items-center mb-1.5">
+              <label for="inputYears" class="text-xs font-semibold text-slate-600">評估年資</label>
+              <span id="valYears" class="text-xs font-bold text-emerald-700 tabular-nums">5 年</span>
+            </div>
+            <input id="inputYears" type="range" min="3" max="10" step="1" value="5" class="w-full mt-2" />
+          </div>
+        </div>
+
+        <!-- 起始月薪 -->
+        <div>
+          <div class="flex justify-between items-center mb-1">
+            <label for="inputBaseSalary" class="text-xs font-semibold text-slate-600">起始月薪 (NT$)</label>
+            <div class="flex items-center gap-1">
+              <span class="text-xs text-slate-400">NT$</span>
+              <input id="numBaseSalary" type="number" min="45000" max="180000" step="1000" value="65000" class="w-24 text-right rounded-lg border border-slate-200 px-2 py-1 text-sm font-bold text-slate-900 tabular-nums focus:border-emerald-500 focus:outline-none" />
+            </div>
+          </div>
+          <input id="inputBaseSalary" type="range" min="45000" max="180000" step="1000" value="65000" class="w-full" />
+        </div>
+
+        <!-- 基準單季分紅月數 -->
+        <div>
+          <div class="flex justify-between items-center mb-1">
+            <label for="inputQBonus" class="text-xs font-semibold text-slate-600">基準單季分紅月數</label>
+            <span id="valQBonus" class="text-sm font-bold text-emerald-700 tabular-nums">4.5 個月</span>
+          </div>
+          <input id="inputQBonus" type="range" min="1.5" max="7.5" step="0.5" value="4.5" class="w-full" />
+          <div class="flex justify-between text-[11px] text-slate-400 mt-0.5">
+            <span>1.5 月 (低谷)</span>
+            <span>4.5 月 (中性)</span>
+            <span>7.5 月 (極旺)</span>
+          </div>
+        </div>
+
+        <!-- 4月調薪設定 -->
+        <div class="grid grid-cols-2 gap-3 pt-1">
+          <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+            <div class="flex justify-between items-center mb-1">
+              <label for="inputFirstRaise" class="text-[11px] font-semibold text-slate-600">首次 4 月調薪</label>
+              <span id="valFirstRaise" class="text-xs font-bold text-slate-800 tabular-nums">2.5%</span>
+            </div>
+            <input id="inputFirstRaise" type="range" min="0" max="10" step="0.5" value="2.5" class="w-full" />
+          </div>
+          <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+            <div class="flex justify-between items-center mb-1">
+              <label for="inputAnnualRaise" class="text-[11px] font-semibold text-slate-600">之後每年 4 月</label>
+              <span id="valAnnualRaise" class="text-xs font-bold text-slate-800 tabular-nums">4.0%</span>
+            </div>
+            <input id="inputAnnualRaise" type="range" min="0" max="12" step="0.5" value="4.0" class="w-full" />
+          </div>
+        </div>
+
+        <!-- 年分紅成長率 (含防呆提示標籤) -->
+        <div class="rounded-xl p-3.5 border border-amber-200/80 bg-amber-50/50">
+          <div class="flex justify-between items-center mb-1">
+            <label for="inputBonusGrowth" class="text-xs font-semibold text-slate-800">年分紅成長率 (%)</label>
+            <span id="valBonusGrowth" class="text-sm font-bold text-amber-700 tabular-nums">0%</span>
+          </div>
+          <input id="inputBonusGrowth" type="range" min="-10" max="25" step="1" value="0" class="w-full" />
+          <div class="mt-2 flex items-start gap-1.5">
+            <span id="badgeGrowthWarn" class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-100 text-emerald-800">
+              務實建議設為 0%，避免複利膨脹失真
+            </span>
+          </div>
+        </div>
+
+        <!-- 綜合有效稅負與二代健保扣除率 -->
+        <div>
+          <div class="flex justify-between items-center mb-1">
+            <label for="inputTaxRate" class="text-xs font-semibold text-slate-600">綜合有效稅負與二代健保扣除率</label>
+            <span id="valTaxRate" class="text-sm font-bold text-rose-600 tabular-nums">20%</span>
+          </div>
+          <input id="inputTaxRate" type="range" min="0" max="40" step="1" value="20" class="w-full" />
+          <p class="text-[11px] text-slate-400 mt-1">含綜所稅累進稅率及單筆獎金 2.11% 二代健保補充保費</p>
+        </div>
+
+        <!-- 運動會獎金 -->
+        <div class="flex items-center justify-between gap-3 pt-1">
+          <label for="inputSportsBonus" class="text-xs font-semibold text-slate-600">運動會獎金 (10月發放)</label>
+          <div class="flex items-center gap-1">
+            <span class="text-xs text-slate-400">NT$</span>
+            <input id="inputSportsBonus" type="number" min="0" max="100000" step="1000" value="30000" class="w-24 text-right rounded-lg border border-slate-200 px-2 py-1 text-sm font-semibold text-slate-800 tabular-nums focus:border-emerald-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <!-- 制度開關 (Checkbox & Toggle) -->
+        <div class="space-y-3 pt-3 border-t border-slate-100">
+          <label class="flex items-start gap-2.5 cursor-pointer select-none">
+            <input id="chkProbation" type="checkbox" checked class="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+            <div>
+              <span class="block text-xs font-semibold text-slate-800">考慮試用期與按比例計薪</span>
+              <span class="block text-[11px] text-slate-500">前 3 個月不計季分紅、第 1 年年終按在職比例、7 月後入職首年無運動會獎金</span>
+            </div>
+          </label>
+
+          <label class="flex items-start justify-between gap-2.5 cursor-pointer select-none pt-1">
+            <div>
+              <span class="block text-xs font-semibold text-slate-800">顯示 3% 購股補貼 (非現金)</span>
+              <span class="block text-[11px] text-slate-500">獨立列示為投資資產，不混入可支配現金流</span>
+            </div>
+            <div class="relative inline-flex items-center mt-0.5 shrink-0">
+              <input id="chkShowEspp" type="checkbox" checked class="sr-only peer" />
+              <div class="w-10 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+            </div>
+          </label>
+        </div>
+      </aside>
+
+      <!-- 右側：KPI 卡片 + 雙圖表區 (8 cols) -->
+      <div class="xl:col-span-8 space-y-6">
+
+        <!-- KPI 摘要卡片列 -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- KPI 1: 滿載年(第3年) 稅後實拿 -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 relative overflow-hidden">
+            <div class="absolute top-0 right-0 w-20 h-20 bg-emerald-50 rounded-bl-full -mr-4 -mt-4"></div>
+            <div class="relative">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500">滿載年 (第 3 年) 稅後實拿</span>
+                <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-100 text-emerald-800">K=8 領滿基準</span>
+              </div>
+              <div id="kpiY3AfterTax" class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2 tabular-nums">NT$ 0</div>
+              <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 border-t border-slate-100 pt-2">
+                <span>稅前：<strong id="kpiY3PreTax" class="text-slate-700 tabular-nums">0</strong></span>
+                <span>月均實拿：<strong id="kpiY3Monthly" class="text-emerald-700 tabular-nums">0</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI 2: 最終年(第N年) 稅後實拿 -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 relative overflow-hidden">
+            <div class="absolute top-0 right-0 w-20 h-20 bg-slate-100 rounded-bl-full -mr-4 -mt-4"></div>
+            <div class="relative">
+              <div class="flex items-center justify-between">
+                <span id="kpiFinalTitle" class="text-xs font-semibold text-slate-500">最終年 (第 5 年) 稅後實拿</span>
+                <span id="kpiFinalSalaryTag" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 tabular-nums">月薪 0</span>
+              </div>
+              <div id="kpiFinalAfterTax" class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2 tabular-nums">NT$ 0</div>
+              <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 border-t border-slate-100 pt-2">
+                <span>稅前：<strong id="kpiFinalPreTax" class="text-slate-700 tabular-nums">0</strong></span>
+                <span>月均實拿：<strong id="kpiFinalMonthly" class="text-emerald-700 tabular-nums">0</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI 3: N年累計 稅後實拿總額 -->
+          <div class="bg-gradient-to-br from-navy-900 to-navy-800 rounded-2xl shadow-sm p-5 text-white">
+            <div class="flex items-center justify-between">
+              <span id="kpiCumTitle" class="text-xs font-semibold text-slate-300">5 年累計 稅後實拿總額</span>
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white/10 text-emerald-300">真實現金累積</span>
+            </div>
+            <div id="kpiCumAfterTax" class="text-2xl sm:text-3xl font-extrabold text-white mt-2 tabular-nums">NT$ 0</div>
+            <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 border-t border-white/10 pt-2">
+              <span>累計稅前：<strong id="kpiCumPreTax" class="text-white tabular-nums">0</strong></span>
+              <span>累計稅負：<strong id="kpiCumTax" class="text-rose-300 tabular-nums">0</strong></span>
+            </div>
+          </div>
+
+          <!-- KPI 4: 5月報稅預留建議 & 7月前遞延金手銬 -->
+          <div class="bg-white rounded-2xl border border-amber-200/90 shadow-sm p-5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-amber-900">財務風控指標 (最終年基準)</span>
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-100 text-amber-800">現金流警示</span>
+            </div>
+            <div class="mt-2.5 space-y-2.5">
+              <div class="flex items-baseline justify-between">
+                <span class="text-xs text-slate-600">5 月報稅季預留現金</span>
+                <span id="kpiTaxReserve" class="text-lg font-extrabold text-rose-600 tabular-nums">NT$ 0</span>
+              </div>
+              <div class="flex items-baseline justify-between border-t border-slate-100 pt-2">
+                <span class="text-xs text-slate-600">7 月前遞延金手銬 (沉沒成本)</span>
+                <span id="kpiHandcuff" class="text-lg font-extrabold text-amber-700 tabular-nums">NT$ 0</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 圖表 1: 多年度稅前總包 vs 稅後實拿現金 -->
+        <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 class="text-sm sm:text-base font-bold text-slate-900">年度稅前總包 vs. 稅後實拿現金趨勢</h3>
+              <p class="text-xs text-slate-500 mt-0.5">清楚呈現前 3 年分紅遞延爬坡效應（第 1 年 2 季 → 第 2 年 7 季 → 第 3 年起 8 季滿載）</p>
+            </div>
+            <div class="flex items-center gap-3 text-xs font-medium">
+              <span class="inline-flex items-center gap-1.5 text-slate-600"><span class="w-3 h-3 rounded bg-slate-800"></span>稅前總包</span>
+              <span class="inline-flex items-center gap-1.5 text-emerald-700"><span class="w-3 h-3 rounded-full bg-emerald-500"></span>稅後實拿</span>
+            </div>
+          </div>
+          <div class="relative h-64 sm:h-72 w-full">
+            <canvas id="chartAnnual"></canvas>
+          </div>
+        </section>
+
+        <!-- 圖表 2: 單年度每月現金流分佈 -->
+        <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div>
+              <h3 class="text-sm sm:text-base font-bold text-slate-900">單年度每月稅前現金流分佈</h3>
+              <p class="text-xs text-slate-500 mt-0.5">對照 5 月報稅現金壓力與 7 月遞延大包入帳落差（滑鼠移至柱狀圖查看明細）</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <label for="selectChartYear" class="text-xs font-semibold text-slate-600">檢視年份：</label>
+              <select id="selectChartYear" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 focus:border-emerald-500 focus:bg-white focus:outline-none">
+                <!-- 由 JS 動態產生 -->
+              </select>
+            </div>
+          </div>
+          <div class="relative h-60 sm:h-64 w-full">
+            <canvas id="chartMonthly"></canvas>
+          </div>
+          <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] text-slate-500">
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span>5 月：Q1 分紅 ＋ 報稅季預留警示</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-600"></span>7 月：年度最大筆遞延分紅入帳</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-slate-700"></span>2/8/11 月：例行季分紅</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-slate-300"></span>其餘月份：本薪 / 年終 / 運動會</span>
+          </div>
+        </section>
+
+      </div>
+    </div>
+
+    <!-- 可展開年度與逐月明細表 -->
+    <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+      <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">年度與逐月現金流精算明細表</h2>
+          <p class="text-xs text-slate-500 mt-0.5">點擊任一年度列，即可展開該年度 1～12 月的薪資、年終、季分紅與 7 月遞延分紅入帳帳本</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnExpandAll" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors">
+            展開全部月份
+          </button>
+          <button id="btnCollapseAll" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors">
+            收合全部
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+              <th class="py-3.5 pl-5 pr-3 whitespace-nowrap">年份</th>
+              <th class="py-3.5 px-3 text-right whitespace-nowrap">4 月後月薪</th>
+              <th class="py-3.5 px-3 text-right whitespace-nowrap">稅前總年薪</th>
+              <th class="py-3.5 px-3 text-right whitespace-nowrap text-rose-600">預估稅負與保費</th>
+              <th class="py-3.5 px-3 text-right whitespace-nowrap text-emerald-700">稅後實拿現金</th>
+              <th class="py-3.5 px-3 text-right whitespace-nowrap">月均實拿</th>
+              <th class="py-3.5 px-3 text-right whitespace-nowrap espp-col text-indigo-700">3% 購股資產 (非現金)</th>
+              <th class="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">累計稅後實拿</th>
+            </tr>
+          </thead>
+          <tbody id="annualTableBody" class="divide-y divide-slate-100 text-sm">
+            <!-- 由 JS 動態渲染 -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 務實財務紀律提醒 (頁尾卡片) -->
+    <footer class="bg-slate-900 text-slate-300 rounded-2xl p-5 sm:p-6 shadow-sm">
+      <div class="flex items-center gap-2 text-white font-bold text-sm mb-3">
+        <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+        </svg>
+        高波動薪酬結構下的 3 條務實財務紀律
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs leading-relaxed">
+        <div class="bg-white/5 rounded-xl p-3.5 border border-white/10">
+          <div class="font-semibold text-emerald-300 mb-1">1. 房貸與固定支出採保守稅後下限</div>
+          分紅佔總年薪逾 65% 且隨半導體景氣波動。建議以「保守景氣 (單季 3.5 個月) 稅後實拿 × 0.8」作為房貸與家庭固定開銷上限，確保景氣反轉時不須賤賣資產。
+        </div>
+        <div class="bg-white/5 rounded-xl p-3.5 border border-white/10">
+          <div class="font-semibold text-amber-300 mb-1">2. 5 月報稅季預留現金防缺口</div>
+          綜所稅申報在 5 月，但最大筆的遞延分紅在 7 月才入帳，兩者存在 2 個月時間差。每年 2 月與 5 月季分紅入帳時，請優先提撥預估稅額放入高流動性帳戶。
+        </div>
+        <div class="bg-white/5 rounded-xl p-3.5 border border-white/10">
+          <div class="font-semibold text-indigo-300 mb-1">3. 3% 購股補助獨立記帳不混用</div>
+          員工購股計畫須自提本金且承受單一科技股波動，本質屬於長期投資部位，應與日常可支配現金流及緊急預備金嚴格切分。
+        </div>
+      </div>
+      <div class="mt-4 pt-3 border-t border-white/10 text-[11px] text-slate-400 flex flex-col sm:flex-row justify-between gap-2">
+        <span>* 本模型未計入加班費、輪班津貼與個人特殊列舉扣除額，實際發放金額以公司核定為準。</span>
+        <span>台積電實際年薪與稅後現金流評估模型</span>
+      </div>
+    </footer>
+
+  </main>
+
+  <!-- 核心運算引擎與互動腳本 -->
+  <script>
+    (function () {
+      'use strict';
+
+      // ==========================================
+      // 1. 應用程式狀態與預設值
+      // ==========================================
+      const DEFAULTS = {
+        startMonth: 1,
+        baseSalary: 65000,
+        qBonusMonths: 4.5,
+        firstRaisePct: 2.5,
+        annualRaisePct: 4.0,
+        annualBonusGrowthPct: 0,
+        sportsBonus: 30000,
+        taxRatePct: 20,
+        years: 5,
+        considerProbation: true,
+        showEspp: true,
+      };
+
+      const state = {
+        ...DEFAULTS,
+        selectedChartYear: 3, // 預設檢視第 3 年 (滿載年)
+        expandedYears: new Set(), // 記錄已展開明細的年份
+      };
+
+      let annualChartInstance = null;
+      let monthlyChartInstance = null;
+
+      // ==========================================
+      // 2. 格式化工具函式
+      // ==========================================
+      const fmtCurrency = (val) => 'NT$ ' + Math.round(val).toLocaleString('zh-TW');
+      const fmtNumber = (val) => Math.round(val).toLocaleString('zh-TW');
+      const fmtWan = (val) => (val / 10000).toFixed(1) + ' 萬';
+
+      // ==========================================
+      // 3. DOM 元素參照
+      // ==========================================
+      const els = {
+        inputStartMonth: document.getElementById('inputStartMonth'),
+        inputYears: document.getElementById('inputYears'),
+        valYears: document.getElementById('valYears'),
+        inputBaseSalary: document.getElementById('inputBaseSalary'),
+        numBaseSalary: document.getElementById('numBaseSalary'),
+        inputQBonus: document.getElementById('inputQBonus'),
+        valQBonus: document.getElementById('valQBonus'),
+        inputFirstRaise: document.getElementById('inputFirstRaise'),
+        valFirstRaise: document.getElementById('valFirstRaise'),
+        inputAnnualRaise: document.getElementById('inputAnnualRaise'),
+        valAnnualRaise: document.getElementById('valAnnualRaise'),
+        inputBonusGrowth: document.getElementById('inputBonusGrowth'),
+        valBonusGrowth: document.getElementById('valBonusGrowth'),
+        badgeGrowthWarn: document.getElementById('badgeGrowthWarn'),
+        inputTaxRate: document.getElementById('inputTaxRate'),
+        valTaxRate: document.getElementById('valTaxRate'),
+        inputSportsBonus: document.getElementById('inputSportsBonus'),
+        chkProbation: document.getElementById('chkProbation'),
+        chkShowEspp: document.getElementById('chkShowEspp'),
+        selectChartYear: document.getElementById('selectChartYear'),
+        annualTableBody: document.getElementById('annualTableBody'),
+        btnReset: document.getElementById('btnReset'),
+        btnExpandAll: document.getElementById('btnExpandAll'),
+        btnCollapseAll: document.getElementById('btnCollapseAll'),
+        // KPI 元素
+        kpiY3AfterTax: document.getElementById('kpiY3AfterTax'),
+        kpiY3PreTax: document.getElementById('kpiY3PreTax'),
+        kpiY3Monthly: document.getElementById('kpiY3Monthly'),
+        kpiFinalTitle: document.getElementById('kpiFinalTitle'),
+        kpiFinalSalaryTag: document.getElementById('kpiFinalSalaryTag'),
+        kpiFinalAfterTax: document.getElementById('kpiFinalAfterTax'),
+        kpiFinalPreTax: document.getElementById('kpiFinalPreTax'),
+        kpiFinalMonthly: document.getElementById('kpiFinalMonthly'),
+        kpiCumTitle: document.getElementById('kpiCumTitle'),
+        kpiCumAfterTax: document.getElementById('kpiCumAfterTax'),
+        kpiCumPreTax: document.getElementById('kpiCumPreTax'),
+        kpiCumTax: document.getElementById('kpiCumTax'),
+        kpiTaxReserve: document.getElementById('kpiTaxReserve'),
+        kpiHandcuff: document.getElementById('kpiHandcuff'),
+      };
+
+      // ==========================================
+      // 4. 台積電精確薪資時間軸運算引擎
+      // ==========================================
+      /**
+       * 根據使用者參數逐月模擬第 1 年至第 N 年的薪資與分紅入帳
+       * 規則：
+       * - 每年 4 月調薪（首次 4 月用 firstRaisePct，其後每年 4 月用 annualRaisePct）
+       * - 試用期開啟時：前 3 個在職月份不計季分紅、第 2 年 1 月年終依第 1 年在職月數按比例、7 月後入職首年無運動會獎金
+       * - 季分紅：Q1(1-3)->5月, Q2(4-6)->8月, Q3(7-9)->11月, Q4(10-12)->隔年2月
+       * - 7 月年度遞延分紅：自第 2 年起，每年 7 月領取前一年 5/8/11 月 ＋ 當年 2 月之季分紅總和
+       * - 3% 購股補貼：在職月份之月薪 × 3%，獨立列示為非現金資產
+       */
+      function calculateTSMCSalaryModel(cfg) {
+        const totalYears = cfg.years;
+        const startMonth = cfg.startMonth; // 1..12
+
+        // 建立每年的 12 個月資料結構 (索引 0..totalYears-1，月份 1..12)
+        const ledger = [];
+        for (let y = 1; y <= totalYears; y++) {
+          const months = [];
+          for (let m = 1; m <= 12; m++) {
+            months.push({
+              year: y,
+              month: m,
+              employed: false,
+              serviceMonthIndex: 0,
+              eligibleForQBonus: false,
+              baseSalary: 0,
+              yearEndBonus: 0,
+              quarterlyBonus: 0,
+              julyDeferredBonus: 0,
+              sportsBonus: 0,
+              esppAsset: 0,
+              totalPreTax: 0,
+              note: '',
+            });
+          }
+          ledger.push({
+            year: y,
+            months,
+            aprilSalary: 0,
+            totalPreTax: 0,
+            estimatedTax: 0,
+            afterTaxCash: 0,
+            monthlyAvgAfterTax: 0,
+            totalEspp: 0,
+            cumAfterTax: 0,
+            julyDeferredTotal: 0,
+            workedMonths: 0,
+          });
+        }
+
+        // 第一輪掃描：標記在職月份、服務月數、4月調薪後月薪、運動會獎金與 3% 購股
+        let currentSalary = cfg.baseSalary;
+        let serviceCounter = 0;
+        let hasHadFirstAprilRaise = false;
+
+        for (let y = 1; y <= totalYears; y++) {
+          const yearObj = ledger[y - 1];
+          for (let m = 1; m <= 12; m++) {
+            const cell = yearObj.months[m - 1];
+            const isEmployed = y > 1 || m >= startMonth;
+            if (!isEmployed) {
+              cell.note = '未入職';
+              continue;
+            }
+
+            serviceCounter++;
+            cell.employed = true;
+            cell.serviceMonthIndex = serviceCounter;
+            yearObj.workedMonths++;
+
+            // 每年 4 月調薪邏輯
+            if (m === 4) {
+              if (!hasHadFirstAprilRaise) {
+                currentSalary = Math.round(currentSalary * (1 + cfg.firstRaisePct / 100));
+                hasHadFirstAprilRaise = true;
+              } else {
+                currentSalary = Math.round(currentSalary * (1 + cfg.annualRaisePct / 100));
+              }
+            }
+
+            cell.baseSalary = currentSalary;
+            // 試用期內（前 3 個在職月）不計入季分紅累計
+            cell.eligibleForQBonus = cfg.considerProbation ? serviceCounter > 3 : true;
+
+            // 3% 購股補貼（獨立非現金資產）
+            cell.esppAsset = Math.round(currentSalary * 0.03);
+
+            // 10 月運動會獎金
+            if (m === 10) {
+              if (y === 1 && cfg.considerProbation && startMonth > 7) {
+                cell.sportsBonus = 0;
+              } else {
+                cell.sportsBonus = cfg.sportsBonus;
+              }
+            }
+          }
+
+          // 記錄該年度 4 月後（或年底）代表月薪
+          const aprilCell = yearObj.months[3];
+          yearObj.aprilSalary = aprilCell.employed ? aprilCell.baseSalary : yearObj.months[11].baseSalary;
+        }
+
+        // 第二輪掃描：計算隔年 1 月年終獎金 (固定 2 個月，若開啟試用期則第 2 年 1 月按第 1 年在職月數比例)
+        for (let y = 2; y <= totalYears; y++) {
+          const janCell = ledger[y - 1].months[0];
+          const prevWorked = ledger[y - 2].workedMonths;
+          const ratio = (y === 2 && cfg.considerProbation) ? (prevWorked / 12) : 1;
+          janCell.yearEndBonus = Math.round(janCell.baseSalary * 2 * ratio);
+        }
+
+        // 第三輪掃描：計算各季分紅並分配至實際發放月份 (5月、8月、11月、隔年2月)
+        const quarterlyGrowthFactor = Math.pow(1 + cfg.annualBonusGrowthPct / 100, 1 / 4);
+        const startQuarterIdx = Math.floor((startMonth - 1) / 3); // 0..3
+
+        for (let y = 1; y <= totalYears; y++) {
+          for (let q = 0; q < 4; q++) {
+            const qMonths = [q * 3 + 1, q * 3 + 2, q * 3 + 3];
+            let eligibleCount = 0;
+            for (const m of qMonths) {
+              if (ledger[y - 1].months[m - 1].eligibleForQBonus) {
+                eligibleCount++;
+              }
+            }
+
+            if (eligibleCount === 0) continue;
+
+            const eligibleRatio = eligibleCount / 3;
+            const globalQuarterIdx = (y - 1) * 4 + q;
+            const growthSteps = Math.max(0, globalQuarterIdx - startQuarterIdx);
+            const effectiveQBonusMonths = cfg.annualBonusGrowthPct === 0
+              ? cfg.qBonusMonths
+              : cfg.qBonusMonths * Math.pow(quarterlyGrowthFactor, growthSteps);
+
+            // 決定發放年份與月份
+            let payYear = y;
+            let payMonth = 0;
+            if (q === 0) payMonth = 5;       // Q1 -> 5月
+            else if (q === 1) payMonth = 8;  // Q2 -> 8月
+            else if (q === 2) payMonth = 11; // Q3 -> 11月
+            else {                           // Q4 -> 隔年2月
+              payYear = y + 1;
+              payMonth = 2;
+            }
+
+            if (payYear <= totalYears) {
+              const payCell = ledger[payYear - 1].months[payMonth - 1];
+              payCell.quarterlyBonus = Math.round(payCell.baseSalary * effectiveQBonusMonths * eligibleRatio);
+            }
+          }
+        }
+
+        // 第四輪掃描：計算每年 7 月年度遞延分紅 (前一年 5/8/11 月 ＋ 當年 2 月季分紅總和)
+        for (let y = 2; y <= totalYears; y++) {
+          const prevYear = ledger[y - 2];
+          const currYear = ledger[y - 1];
+          const prevQ1May = prevYear.months[4].quarterlyBonus;
+          const prevQ2Aug = prevYear.months[7].quarterlyBonus;
+          const prevQ3Nov = prevYear.months[10].quarterlyBonus;
+          const currQ4Feb = currYear.months[1].quarterlyBonus;
+
+          const deferredSum = prevQ1May + prevQ2Aug + prevQ3Nov + currQ4Feb;
+          currYear.months[6].julyDeferredBonus = deferredSum; // 索引 6 = 7 月
+          currYear.julyDeferredTotal = deferredSum;
+        }
+
+        // 第五輪掃描：加總每月與每年稅前/稅後/累計金額
+        let runningCumAfterTax = 0;
+        let totalCumPreTax = 0;
+        let totalCumTax = 0;
+
+        for (let y = 1; y <= totalYears; y++) {
+          const yearObj = ledger[y - 1];
+          let yPreTax = 0;
+          let yEspp = 0;
+
+          for (let m = 1; m <= 12; m++) {
+            const cell = yearObj.months[m - 1];
+            cell.totalPreTax = cell.baseSalary + cell.yearEndBonus + cell.quarterlyBonus + cell.julyDeferredBonus + cell.sportsBonus;
+            yPreTax += cell.totalPreTax;
+            yEspp += cell.esppAsset;
+
+            // 產生該月備註標籤
+            if (cell.employed) {
+              const tags = [];
+              if (cell.yearEndBonus > 0) tags.push('年終');
+              if (cell.quarterlyBonus > 0) tags.push('季分紅');
+              if (cell.julyDeferredBonus > 0) tags.push('7月大包');
+              if (cell.sportsBonus > 0) tags.push('運動會');
+              if (m === 4) tags.push('調薪月');
+              if (m === 5) tags.push('報稅季');
+              cell.note = tags.join('・') || '常規月';
+            }
+          }
+
+          yearObj.totalPreTax = yPreTax;
+          yearObj.estimatedTax = Math.round(yPreTax * (cfg.taxRatePct / 100));
+          yearObj.afterTaxCash = yPreTax - yearObj.estimatedTax;
+          yearObj.monthlyAvgAfterTax = Math.round(yearObj.afterTaxCash / (yearObj.workedMonths || 12));
+          yearObj.totalEspp = yEspp;
+
+          runningCumAfterTax += yearObj.afterTaxCash;
+          totalCumPreTax += yearObj.totalPreTax;
+          totalCumTax += yearObj.estimatedTax;
+          yearObj.cumAfterTax = runningCumAfterTax;
+        }
+
+        return {
+          ledger,
+          summary: {
+            totalCumPreTax,
+            totalCumTax,
+            totalCumAfterTax: runningCumAfterTax,
+          },
+        };
+      }
+
+      // ==========================================
+      // 5. 渲染介面與圖表
+      // ==========================================
+      function renderAll() {
+        const result = calculateTSMCSalaryModel(state);
+        const { ledger, summary } = result;
+
+        // 確保單月圖表下拉選單年份有效
+        if (state.selectedChartYear > state.years) {
+          state.selectedChartYear = state.years;
+        }
+        updateChartYearDropdown(state.years);
+
+        // 更新 KPI 卡片
+        const y3 = ledger[Math.min(2, ledger.length - 1)];
+        const finalY = ledger[ledger.length - 1];
+
+        els.kpiY3AfterTax.textContent = fmtCurrency(y3.afterTaxCash);
+        els.kpiY3PreTax.textContent = fmtWan(y3.totalPreTax);
+        els.kpiY3Monthly.textContent = fmtCurrency(y3.monthlyAvgAfterTax);
+
+        els.kpiFinalTitle.textContent = `最終年 (第 ${finalY.year} 年) 稅後實拿`;
+        els.kpiFinalSalaryTag.textContent = `4月後月薪 ${fmtNumber(finalY.aprilSalary)}`;
+        els.kpiFinalAfterTax.textContent = fmtCurrency(finalY.afterTaxCash);
+        els.kpiFinalPreTax.textContent = fmtWan(finalY.totalPreTax);
+        els.kpiFinalMonthly.textContent = fmtCurrency(finalY.monthlyAvgAfterTax);
+
+        els.kpiCumTitle.textContent = `${state.years} 年累計 稅後實拿總額`;
+        els.kpiCumAfterTax.textContent = fmtCurrency(summary.totalCumAfterTax);
+        els.kpiCumPreTax.textContent = fmtWan(summary.totalCumPreTax);
+        els.kpiCumTax.textContent = fmtWan(summary.totalCumTax);
+
+        els.kpiTaxReserve.textContent = fmtCurrency(finalY.estimatedTax);
+        els.kpiHandcuff.textContent = fmtCurrency(finalY.julyDeferredTotal);
+
+        // 更新年分紅成長率警示徽章
+        if (state.annualBonusGrowthPct === 0) {
+          els.badgeGrowthWarn.textContent = '務實建議設為 0%，避免複利膨脹失真';
+          els.badgeGrowthWarn.className = 'inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-100 text-emerald-800';
+        } else if (state.annualBonusGrowthPct > 10) {
+          els.badgeGrowthWarn.textContent = `高風險警告：每年複利 +${state.annualBonusGrowthPct}% 將導致後期嚴重高估`;
+          els.badgeGrowthWarn.className = 'inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-rose-100 text-rose-800';
+        } else if (state.annualBonusGrowthPct > 0) {
+          els.badgeGrowthWarn.textContent = `注意：已開啟每年 +${state.annualBonusGrowthPct}% 分紅複利成長假設`;
+          els.badgeGrowthWarn.className = 'inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-100 text-amber-800';
+        } else {
+          els.badgeGrowthWarn.textContent = `保守壓力測試：分紅每年遞減 ${state.annualBonusGrowthPct}%`;
+          els.badgeGrowthWarn.className = 'inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-200 text-slate-700';
+        }
+
+        // 渲染雙圖表與明細表
+        renderAnnualChart(ledger);
+        renderMonthlyChart(ledger[state.selectedChartYear - 1]);
+        renderTable(ledger);
+      }
+
+      function updateChartYearDropdown(years) {
+        const currentOptionsCount = els.selectChartYear.options.length;
+        if (currentOptionsCount !== years) {
+          els.selectChartYear.innerHTML = '';
+          for (let y = 1; y <= years; y++) {
+            const opt = document.createElement('option');
+            opt.value = y;
+            opt.textContent = y === 3 ? `第 ${y} 年 (滿載年)` : `第 ${y} 年`;
+            els.selectChartYear.appendChild(opt);
+          }
+        }
+        els.selectChartYear.value = state.selectedChartYear;
+      }
+
+      // 圖表 1：多年度稅前 vs 稅後趨勢
+      function renderAnnualChart(ledger) {
+        try {
+          const ctx = document.getElementById('chartAnnual').getContext('2d');
+          const labels = ledger.map((d) => `第 ${d.year} 年`);
+          const preTaxData = ledger.map((d) => Math.round(d.totalPreTax / 10000 * 10) / 10);
+          const afterTaxData = ledger.map((d) => Math.round(d.afterTaxCash / 10000 * 10) / 10);
+
+          if (annualChartInstance) {
+            annualChartInstance.data.labels = labels;
+            annualChartInstance.data.datasets[0].data = afterTaxData;
+            annualChartInstance.data.datasets[1].data = preTaxData;
+            annualChartInstance.update('none');
+            return;
+          }
+
+          annualChartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+              labels,
+              datasets: [
+                {
+                  type: 'line',
+                  label: '稅後實拿現金 (萬元)',
+                  data: afterTaxData,
+                  borderColor: '#059669',
+                  backgroundColor: '#10b981',
+                  borderWidth: 3,
+                  pointRadius: 5,
+                  pointHoverRadius: 7,
+                  pointBackgroundColor: '#ffffff',
+                  pointBorderColor: '#059669',
+                  pointBorderWidth: 2.5,
+                  tension: 0.25,
+                  order: 1,
+                },
+                {
+                  type: 'bar',
+                  label: '稅前總包 (萬元)',
+                  data: preTaxData,
+                  backgroundColor: 'rgba(30, 41, 59, 0.85)',
+                  hoverBackgroundColor: 'rgba(15, 23, 42, 0.95)',
+                  borderRadius: 8,
+                  maxBarThickness: 48,
+                  order: 2,
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: { mode: 'index', intersect: false },
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  backgroundColor: '#0f172a',
+                  padding: 12,
+                  cornerRadius: 10,
+                  titleFont: { size: 13, weight: 'bold' },
+                  bodyFont: { size: 12 },
+                  callbacks: {
+                    label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y.toLocaleString('zh-TW')} 萬元`,
+                  },
+                },
+              },
+              scales: {
+                y: {
+                  beginAtZero: true,
+                  grid: { color: '#f1f5f9' },
+                  ticks: {
+                    font: { size: 11 },
+                    color: '#64748b',
+                    callback: (v) => v + ' 萬',
+                  },
+                },
+                x: {
+                  grid: { display: false },
+                  ticks: { font: { size: 12, weight: '600' }, color: '#334155' },
+                },
+              },
+            },
+          });
+        } catch (err) {
+          console.error('Annual Chart Error:', err);
+        }
+      }
+
+      // 圖表 2：單年度每月現金流分佈
+      function renderMonthlyChart(yearData) {
+        try {
+          const ctx = document.getElementById('chartMonthly').getContext('2d');
+          const labels = yearData.months.map((m) => `${m.month}月`);
+          const dataValues = yearData.months.map((m) => Math.round(m.totalPreTax / 10000 * 100) / 100);
+          const bgColors = yearData.months.map((m) => {
+            if (!m.employed) return '#e2e8f0';
+            if (m.month === 7) return '#059669'; // 7月年度大包
+            if (m.month === 5) return '#e11d48'; // 5月報稅季 + Q1
+            if (m.month === 2 || m.month === 8 || m.month === 11) return '#334155'; // 季分紅
+            return '#cbd5e1'; // 常規月
+          });
+
+          if (monthlyChartInstance) {
+            monthlyChartInstance.data.labels = labels;
+            monthlyChartInstance.data.datasets[0].data = dataValues;
+            monthlyChartInstance.data.datasets[0].backgroundColor = bgColors;
+            monthlyChartInstance.options.plugins.tooltip.callbacks.afterBody = (items) => {
+              const idx = items[0].dataIndex;
+              const cell = yearData.months[idx];
+              if (!cell.employed) return ['狀態：尚未入職'];
+              const lines = [`本薪：${fmtCurrency(cell.baseSalary)}`];
+              if (cell.yearEndBonus > 0) lines.push(`年終：${fmtCurrency(cell.yearEndBonus)}`);
+              if (cell.quarterlyBonus > 0) lines.push(`季分紅：${fmtCurrency(cell.quarterlyBonus)}`);
+              if (cell.julyDeferredBonus > 0) lines.push(`7月遞延大包：${fmtCurrency(cell.julyDeferredBonus)}`);
+              if (cell.sportsBonus > 0) lines.push(`運動會獎金：${fmtCurrency(cell.sportsBonus)}`);
+              if (cell.month === 5) lines.push('⚠️ 提醒：5月報稅季請預留現金');
+              return lines;
+            };
+            monthlyChartInstance.update('none');
+            return;
+          }
+
+          monthlyChartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+              labels,
+              datasets: [
+                {
+                  label: '該月稅前入帳 (萬元)',
+                  data: dataValues,
+                  backgroundColor: bgColors,
+                  borderRadius: 6,
+                  maxBarThickness: 36,
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  backgroundColor: '#0f172a',
+                  padding: 12,
+                  cornerRadius: 10,
+                  callbacks: {
+                    label: (ctx) => `稅前總計：${ctx.parsed.y.toLocaleString('zh-TW')} 萬元`,
+                    afterBody: (items) => {
+                      const idx = items[0].dataIndex;
+                      const cell = yearData.months[idx];
+                      if (!cell.employed) return ['狀態：尚未入職'];
+                      const lines = [`本薪：${fmtCurrency(cell.baseSalary)}`];
+                      if (cell.yearEndBonus > 0) lines.push(`年終：${fmtCurrency(cell.yearEndBonus)}`);
+                      if (cell.quarterlyBonus > 0) lines.push(`季分紅：${fmtCurrency(cell.quarterlyBonus)}`);
+                      if (cell.julyDeferredBonus > 0) lines.push(`7月遞延大包：${fmtCurrency(cell.julyDeferredBonus)}`);
+                      if (cell.sportsBonus > 0) lines.push(`運動會獎金：${fmtCurrency(cell.sportsBonus)}`);
+                      if (cell.month === 5) lines.push('⚠️ 提醒：5月報稅季請預留現金');
+                      return lines;
+                    },
+                  },
+                },
+              },
+              scales: {
+                y: {
+                  beginAtZero: true,
+                  grid: { color: '#f1f5f9' },
+                  ticks: {
+                    font: { size: 11 },
+                    color: '#64748b',
+                    callback: (v) => v + ' 萬',
+                  },
+                },
+                x: {
+                  grid: { display: false },
+                  ticks: { font: { size: 11, weight: '600' }, color: '#334155' },
+                },
+              },
+            },
+          });
+        } catch (err) {
+          console.error('Monthly Chart Error:', err);
+        }
+      }
+
+      // 渲染年度與可展開逐月明細表
+      function renderTable(ledger) {
+        const showEspp = state.showEspp;
+        // 控制表頭 3% 購股欄位顯示
+        document.querySelectorAll('.espp-col').forEach((el) => {
+          el.style.display = showEspp ? '' : 'none';
+        });
+
+        const colSpanCount = showEspp ? 8 : 7;
+        const fragment = document.createDocumentFragment();
+
+        ledger.forEach((yObj) => {
+          const isExpanded = state.expandedYears.has(yObj.year);
+
+          // 主年度列
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-50/90 transition-colors cursor-pointer select-none group';
+          tr.dataset.year = yObj.year;
+
+          const rampBadge = yObj.year === 1
+            ? '<span class="ml-1.5 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-100 text-slate-600">爬坡期</span>'
+            : yObj.year === 2
+            ? '<span class="ml-1.5 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-amber-100 text-amber-800">首領7月</span>'
+            : yObj.year === 3
+            ? '<span class="ml-1.5 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-emerald-100 text-emerald-800">滿載年</span>'
+            : '';
+
+          tr.innerHTML = `
+            <td class="py-3.5 pl-5 pr-3 whitespace-nowrap font-bold text-slate-900">
+              <div class="flex items-center">
+                <svg class="w-4 h-4 mr-2 text-slate-400 group-hover:text-emerald-600 transition-transform duration-200 ${isExpanded ? 'rotate-90 text-emerald-600' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                </svg>
+                第 ${yObj.year} 年 ${rampBadge}
+              </div>
+            </td>
+            <td class="py-3.5 px-3 text-right tabular-nums text-slate-700">${fmtNumber(yObj.aprilSalary)}</td>
+            <td class="py-3.5 px-3 text-right tabular-nums font-semibold text-slate-900">${fmtNumber(yObj.totalPreTax)}</td>
+            <td class="py-3.5 px-3 text-right tabular-nums text-rose-600">-${fmtNumber(yObj.estimatedTax)}</td>
+            <td class="py-3.5 px-3 text-right tabular-nums font-bold text-emerald-700">${fmtNumber(yObj.afterTaxCash)}</td>
+            <td class="py-3.5 px-3 text-right tabular-nums text-slate-700">${fmtNumber(yObj.monthlyAvgAfterTax)}</td>
+            <td class="py-3.5 px-3 text-right tabular-nums text-indigo-700 espp-col" style="${showEspp ? '' : 'display:none;'}">${fmtNumber(yObj.totalEspp)}</td>
+            <td class="py-3.5 pl-3 pr-5 text-right tabular-nums font-bold text-slate-900">${fmtNumber(yObj.cumAfterTax)}</td>
+          `;
+
+          tr.addEventListener('click', () => {
+            if (state.expandedYears.has(yObj.year)) {
+              state.expandedYears.delete(yObj.year);
+            } else {
+              state.expandedYears.add(yObj.year);
+            }
+            renderTable(ledger);
+          });
+
+          fragment.appendChild(tr);
+
+          // 展開後的 12 個月詳細帳本列
+          if (isExpanded) {
+            const detailTr = document.createElement('tr');
+            detailTr.className = 'bg-slate-50/80';
+            let monthRowsHtml = '';
+
+            yObj.months.forEach((m) => {
+              const rowClass = !m.employed
+                ? 'text-slate-400 bg-slate-100/50'
+                : m.month === 7
+                ? 'bg-emerald-50/60 font-medium'
+                : m.month === 5
+                ? 'bg-rose-50/40'
+                : '';
+
+              monthRowsHtml += `
+                <tr class="border-b border-slate-100 last:border-0 text-xs ${rowClass}">
+                  <td class="py-2 pl-4 pr-2 font-semibold whitespace-nowrap">${m.month} 月</td>
+                  <td class="py-2 px-2 whitespace-nowrap text-[11px] text-slate-500">${m.note}</td>
+                  <td class="py-2 px-2 text-right tabular-nums">${m.baseSalary ? fmtNumber(m.baseSalary) : '-'}</td>
+                  <td class="py-2 px-2 text-right tabular-nums">${m.yearEndBonus ? fmtNumber(m.yearEndBonus) : '-'}</td>
+                  <td class="py-2 px-2 text-right tabular-nums text-slate-800 font-medium">${m.quarterlyBonus ? fmtNumber(m.quarterlyBonus) : '-'}</td>
+                  <td class="py-2 px-2 text-right tabular-nums text-emerald-700 font-bold">${m.julyDeferredBonus ? fmtNumber(m.julyDeferredBonus) : '-'}</td>
+                  <td class="py-2 px-2 text-right tabular-nums">${m.sportsBonus ? fmtNumber(m.sportsBonus) : '-'}</td>
+                  <td class="py-2 px-2 text-right tabular-nums font-bold text-slate-900">${m.totalPreTax ? fmtNumber(m.totalPreTax) : '-'}</td>
+                  ${showEspp ? `<td class="py-2 pl-2 pr-4 text-right tabular-nums text-indigo-600">${m.esppAsset ? fmtNumber(m.esppAsset) : '-'}</td>` : ''}
+                </tr>
+              `;
+            });
+
+            detailTr.innerHTML = `
+              <td colspan="${colSpanCount}" class="p-3 sm:p-4">
+                <div class="bg-white rounded-xl border border-slate-200/80 overflow-x-auto shadow-inner">
+                  <table class="w-full text-left border-collapse">
+                    <thead>
+                      <tr class="bg-slate-100/80 text-[11px] font-semibold text-slate-600 border-b border-slate-200">
+                        <th class="py-2 pl-4 pr-2">月份</th>
+                        <th class="py-2 px-2">入帳項目備註</th>
+                        <th class="py-2 px-2 text-right">月薪</th>
+                        <th class="py-2 px-2 text-right">年終獎金</th>
+                        <th class="py-2 px-2 text-right">季分紅</th>
+                        <th class="py-2 px-2 text-right text-emerald-700">7月遞延分紅</th>
+                        <th class="py-2 px-2 text-right">運動會獎金</th>
+                        <th class="py-2 px-2 text-right">該月稅前小計</th>
+                        ${showEspp ? '<th class="py-2 pl-2 pr-4 text-right text-indigo-700">3% 購股</th>' : ''}
+                      </tr>
+                    </thead>
+                    <tbody>${monthRowsHtml}</tbody>
+                  </table>
+                </div>
+              </td>
+            `;
+            fragment.appendChild(detailTr);
+          }
+        });
+
+        els.annualTableBody.innerHTML = '';
+        els.annualTableBody.appendChild(fragment);
+      }
+
+      // ==========================================
+      // 6. 同步控制項與事件監聽
+      // ==========================================
+      function syncInputsFromState() {
+        els.inputStartMonth.value = state.startMonth;
+        els.inputYears.value = state.years;
+        els.valYears.textContent = `${state.years} 年`;
+
+        els.inputBaseSalary.value = state.baseSalary;
+        els.numBaseSalary.value = state.baseSalary;
+
+        els.inputQBonus.value = state.qBonusMonths;
+        els.valQBonus.textContent = `${state.qBonusMonths.toFixed(1)} 個月`;
+
+        els.inputFirstRaise.value = state.firstRaisePct;
+        els.valFirstRaise.textContent = `${state.firstRaisePct.toFixed(1)}%`;
+
+        els.inputAnnualRaise.value = state.annualRaisePct;
+        els.valAnnualRaise.textContent = `${state.annualRaisePct.toFixed(1)}%`;
+
+        els.inputBonusGrowth.value = state.annualBonusGrowthPct;
+        els.valBonusGrowth.textContent = `${state.annualBonusGrowthPct}%`;
+
+        els.inputTaxRate.value = state.taxRatePct;
+        els.valTaxRate.textContent = `${state.taxRatePct}%`;
+
+        els.inputSportsBonus.value = state.sportsBonus;
+        els.chkProbation.checked = state.considerProbation;
+        els.chkShowEspp.checked = state.showEspp;
+
+        highlightActivePresets();
+      }
+
+      function highlightActivePresets() {
+        document.querySelectorAll('.preset-grade-btn').forEach((btn) => {
+          const sal = Number(btn.dataset.salary);
+          if (sal === state.baseSalary) {
+            btn.className = 'preset-grade-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-slate-900 text-white border-slate-900 shadow-sm';
+          } else {
+            btn.className = 'preset-grade-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-white text-slate-700 border-slate-200 hover:border-slate-400 hover:bg-slate-50';
+          }
+        });
+
+        document.querySelectorAll('.preset-scenario-btn').forEach((btn) => {
+          const qb = Number(btn.dataset.qbonus);
+          if (qb === state.qBonusMonths && state.annualBonusGrowthPct === 0) {
+            btn.className = 'preset-scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-emerald-600 text-white border-emerald-600 shadow-sm';
+          } else {
+            btn.className = 'preset-scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/50';
+          }
+        });
+      }
+
+      // 綁定快速預設按鈕
+      document.querySelectorAll('.preset-grade-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.baseSalary = Number(btn.dataset.salary);
+          state.taxRatePct = Number(btn.dataset.tax);
+          syncInputsFromState();
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('.preset-scenario-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.qBonusMonths = Number(btn.dataset.qbonus);
+          state.annualBonusGrowthPct = 0; // 套用景氣情境時確保零複利膨脹
+          syncInputsFromState();
+          renderAll();
+        });
+      });
+
+      // 綁定表單輸入事件
+      els.inputStartMonth.addEventListener('change', (e) => {
+        state.startMonth = Number(e.target.value);
+        renderAll();
+      });
+
+      els.inputYears.addEventListener('input', (e) => {
+        state.years = Number(e.target.value);
+        els.valYears.textContent = `${state.years} 年`;
+        renderAll();
+      });
+
+      els.inputBaseSalary.addEventListener('input', (e) => {
+        state.baseSalary = Number(e.target.value);
+        els.numBaseSalary.value = state.baseSalary;
+        highlightActivePresets();
+        renderAll();
+      });
+
+      els.numBaseSalary.addEventListener('input', (e) => {
+        const v = Math.max(45000, Math.min(180000, Number(e.target.value) || 45000));
+        state.baseSalary = v;
+        els.inputBaseSalary.value = v;
+        highlightActivePresets();
+        renderAll();
+      });
+
+      els.inputQBonus.addEventListener('input', (e) => {
+        state.qBonusMonths = Number(e.target.value);
+        els.valQBonus.textContent = `${state.qBonusMonths.toFixed(1)} 個月`;
+        highlightActivePresets();
+        renderAll();
+      });
+
+      els.inputFirstRaise.addEventListener('input', (e) => {
+        state.firstRaisePct = Number(e.target.value);
+        els.valFirstRaise.textContent = `${state.firstRaisePct.toFixed(1)}%`;
+        renderAll();
+      });
+
+      els.inputAnnualRaise.addEventListener('input', (e) => {
+        state.annualRaisePct = Number(e.target.value);
+        els.valAnnualRaise.textContent = `${state.annualRaisePct.toFixed(1)}%`;
+        renderAll();
+      });
+
+      els.inputBonusGrowth.addEventListener('input', (e) => {
+        state.annualBonusGrowthPct = Number(e.target.value);
+        els.valBonusGrowth.textContent = `${state.annualBonusGrowthPct}%`;
+        highlightActivePresets();
+        renderAll();
+      });
+
+      els.inputTaxRate.addEventListener('input', (e) => {
+        state.taxRatePct = Number(e.target.value);
+        els.valTaxRate.textContent = `${state.taxRatePct}%`;
+        renderAll();
+      });
+
+      els.inputSportsBonus.addEventListener('input', (e) => {
+        state.sportsBonus = Math.max(0, Number(e.target.value) || 0);
+        renderAll();
+      });
+
+      els.chkProbation.addEventListener('change', (e) => {
+        state.considerProbation = e.target.checked;
+        renderAll();
+      });
+
+      els.chkShowEspp.addEventListener('change', (e) => {
+        state.showEspp = e.target.checked;
+        renderAll();
+      });
+
+      els.selectChartYear.addEventListener('change', (e) => {
+        state.selectedChartYear = Number(e.target.value);
+        renderAll();
+      });
+
+      els.btnReset.addEventListener('click', () => {
+        Object.assign(state, DEFAULTS);
+        state.selectedChartYear = 3;
+        state.expandedYears.clear();
+        syncInputsFromState();
+        renderAll();
+      });
+
+      els.btnExpandAll.addEventListener('click', () => {
+        for (let y = 1; y <= state.years; y++) {
+          state.expandedYears.add(y);
+        }
+        renderAll();
+      });
+
+      els.btnCollapseAll.addEventListener('click', () => {
+        state.expandedYears.clear();
+        renderAll();
+      });
+
+      // 初始化執行
+      window.addEventListener('DOMContentLoaded', () => {
+        syncInputsFromState();
+        renderAll();
+      });
+    })();
+  </script>
+</body>
+</html>
